@@ -1676,7 +1676,8 @@ function stopAutoRefresh() {
 // ============================================================
 function initMap() {
   map = L.map('map', { center: [36, -96], zoom: 4, attributionControl: false, minZoom: 3, scrollWheelZoom: false, zoomSnap: 0.25, zoomDelta: 1, wheelPxPerZoomLevel: 120 });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map);
+  // CARTO basemaps now watermark keyless requests ("API KEY REQUIRED"); Esri's dark gray canvas needs no key
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 }).addTo(map);
 
   // Allow pinch-to-zoom (ctrlKey wheel events) while blocking normal scroll zoom
   // macOS sends wheel events with ctrlKey=true for trackpad pinch gestures
