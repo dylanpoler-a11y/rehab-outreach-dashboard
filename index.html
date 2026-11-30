@@ -503,6 +503,14 @@ body::before {
 }
 .pipeline-stat strong { color: var(--text-primary); font-weight: 700; }
 
+.pipeline-col.pipeline-history { grid-column: 1 / -1; min-height: 0; border-style: dashed; }
+.pipeline-history .pipeline-col-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.pipeline-history-note { margin: -4px 0 12px; color: var(--text-muted); font-size: 11px; }
+.pipeline-stats { flex-wrap: wrap; }
+.deal-edit-chip.chip-closed.selected { background: rgba(100,116,139,0.15); border-color: #64748b; color: #94a3b8; }
+.action-item-row.superseded, .linked-action-item.is-superseded { opacity: 0.65; }
+.action-status-badge.superseded { background: rgba(100,116,139,0.15); color: #94a3b8; }
+
 .pipeline-board {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -1206,7 +1214,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <span id="companyCount">0</span> Companies &middot; <span id="messageCount">0</span> Messages
       </div>
       <div class="refresh-group">
-        <button class="refresh-btn" id="refreshBtn" onclick="refreshData()" title="Refresh data from Google Sheet">
+        <button class="refresh-btn" id="refreshBtn" onclick="refreshData()" title="Refresh published data">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
           Refresh
         </button>
@@ -1289,6 +1297,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <button class="add-deal-btn" id="addDealBtn" title="Add existing company to pipeline">+ Add Deal</button>
             <div class="pipeline-stats" id="pipelineStats"></div>
           </div>
+          <p class="pipeline-history-note">New Lead: unqualified introductions. Active: current deal work. Due Diligence: current data review.</p>
           <div class="pipeline-board" id="pipelineBoard"></div>
         </div>
       </div>
@@ -1305,7 +1314,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="action-toolbar-group">
               <span class="action-toolbar-label">Filter:</span>
               <select class="action-toolbar-select" id="actionFilterPriority"><option value="">All Priorities</option><option>URGENT</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
-              <select class="action-toolbar-select" id="actionFilterStatus"><option value="">All Statuses</option><option>Overdue</option><option>Pending</option><option>Scheduled</option><option>Planning</option><option>Waiting</option><option>Not Started</option><option>Stalled</option></select>
+              <select class="action-toolbar-select" id="actionFilterStatus"><option value="">All Statuses</option><option>Overdue</option><option>Pending</option><option>Scheduled</option><option>Planning</option><option>Waiting</option><option>Not Started</option><option>Stalled</option><option>Done</option><option>Superseded</option></select>
               <select class="action-toolbar-select" id="actionFilterOwner"></select>
               <select class="action-toolbar-select" id="actionFilterFacility"></select>
             </div>
@@ -1320,8 +1329,8 @@ document.addEventListener('DOMContentLoaded', () => {
               <select class="action-toolbar-select" id="actionGroupBy"><option value="">None</option><option value="priority">Priority</option><option value="status">Status</option><option value="owner">Owner</option><option value="facility">Facility</option></select>
             </div>
             <div class="action-toolbar-sep"></div>
-            <div class="action-show-done" id="actionShowDone" title="Show completed items" onclick="toggleShowDone()">
-              <span class="action-show-done-check">&#10003;</span> Show Done
+            <div class="action-show-done" id="actionShowDone" title="Show done and superseded items" onclick="toggleShowDone()">
+              <span class="action-show-done-check">&#10003;</span> Show History
             </div>
             <div class="action-toolbar-sep"></div>
             <button class="action-new-btn" id="actionNewBtn" title="Create new action item">+ New</button>
@@ -1552,12 +1561,37 @@ function getMarkerColor(c) {
   if (mapColorMode === 'pipeline') return getPipelineColor(c);
   return getOwnershipColor(c);
 }
+const CLOSED_PIPELINE_STATUS = 'Closed / Not Pursuing';
+function isClosedPipelineStatus(status) {
+  return (status || '').trim() === CLOSED_PIPELINE_STATUS;
+}
+function isOpenPipelineCompany(company) {
+  return company.inPipeline && !isClosedPipelineStatus(company.pipelineStatus);
+}
+function syncCompanyPipelineStatuses() {
+  // Exact names and the existing curated aliases only; preserve history membership.
+  const statuses = new Map();
+  (DATA.pipeline || []).forEach(deal => {
+    const name = (deal.name || '').toLowerCase().trim();
+    statuses.set(name, deal.status);
+    const alias = DEAL_NAME_ALIASES[name];
+    if (alias) statuses.set(alias, deal.status);
+  });
+  (DATA.companies || []).forEach(company => {
+    const name = (company.name || '').toLowerCase().trim();
+    if (statuses.has(name)) {
+      company.inPipeline = true;
+      company.pipelineStatus = statuses.get(name);
+    }
+  });
+}
 const PIPELINE_COLUMNS = [
   { key: 'Active', match: s => s.startsWith('Active'), color: 'var(--accent-green)', bg: 'rgba(16,185,129,0.1)' },
   { key: 'New Lead', match: s => s === 'New Lead', color: 'var(--accent-cyan)', bg: 'rgba(6,182,212,0.1)' },
   { key: 'Stand By', match: s => s === 'Stand By', color: '#fb923c', bg: 'rgba(251,146,60,0.1)' },
   { key: 'Stalled', match: s => s === 'Stalled', color: 'var(--accent-red)', bg: 'rgba(239,68,68,0.1)' },
   { key: 'Due Diligence', match: s => s.includes('Due Diligence') || s.includes('Placing Bid'), color: 'var(--accent-purple)', bg: 'rgba(139,92,246,0.1)' },
+  { key: CLOSED_PIPELINE_STATUS, match: isClosedPipelineStatus, color: '#94a3b8', bg: 'rgba(100,116,139,0.1)', history: true },
 ];
 const PRIORITY_COLORS = { '1 - High': { bg: 'rgba(239,68,68,0.15)', color: '#ef4444' }, '2 - Medium': { bg: 'rgba(245,158,11,0.15)', color: '#f59e0b' }, '3 - Low': { bg: 'rgba(100,116,139,0.15)', color: '#94a3b8' } };
 
@@ -1582,21 +1616,37 @@ async function refreshData(silent = false) {
   const btn = document.getElementById('refreshBtn');
   btn.classList.add('refreshing');
   btn.disabled = true;
-  if (!silent) showToast('Refreshing from Google Sheets...', 'pending');
+  const sourceLabel = GSHEET_ID ? 'Google Sheets' : 'published data';
+  btn.title = `Refresh ${sourceLabel}`;
+  if (!silent) showToast(`Refreshing ${sourceLabel}...`, 'pending');
 
   try {
-    // Fetch pipeline + action items live from Google Sheets CSV export
-    const [pipeCSV, actCSV] = await Promise.all([
-      fetchGoogleSheetCSV(PIPELINE_GID),
-      fetchGoogleSheetCSV(ACTIONS_GID),
-    ]);
-
-    const newPipeline = parsePipelineCSV(pipeCSV);
-    const newActions = parseActionsCSV(actCSV);
+    let newPipeline, newActions, publishedMeta = null;
+    if (GSHEET_ID) {
+      const [pipeCSV, actCSV] = await Promise.all([
+        fetchGoogleSheetCSV(PIPELINE_GID),
+        fetchGoogleSheetCSV(ACTIONS_GID),
+      ]);
+      newPipeline = parsePipelineCSV(pipeCSV);
+      newActions = parseActionsCSV(actCSV);
+    } else {
+      const response = await fetch('data.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Published data fetch failed: ${response.status}`);
+      const published = await response.json();
+      if (!Array.isArray(published.pipeline) || !Array.isArray(published.actions)) {
+        throw new Error('Published data is missing pipeline or action items');
+      }
+      newPipeline = published.pipeline;
+      newActions = published.actions;
+      if (published.meta && typeof published.meta === 'object' && !Array.isArray(published.meta)) {
+        publishedMeta = published.meta;
+      }
+    }
 
     // Merge: preserve company/map data from data.json, update pipeline + actions
     DATA.pipeline = newPipeline;
     DATA.actions = newActions;
+    if (publishedMeta) DATA.meta = { ...(DATA.meta || {}), ...publishedMeta };
 
     // Sync pipeline status to company objects so map/filters reflect live data
     // First clear all pipeline flags, then set from live data
@@ -1613,7 +1663,7 @@ async function refreshData(silent = false) {
 
     // Re-apply done statuses from localStorage
     actionDoneSet.forEach(idx => {
-      if (DATA.actions[idx] && DATA.actions[idx].status !== 'Done') {
+      if (DATA.actions[idx] && !isActionSuperseded(idx) && DATA.actions[idx].status !== 'Done') {
         if (!actionPrevStatusMap.has(idx)) {
           actionPrevStatusMap.set(idx, DATA.actions[idx].status || 'Pending');
         }
@@ -1632,7 +1682,7 @@ async function refreshData(silent = false) {
     lastRefreshTime = Date.now();
     updateRefreshTimestamp();
 
-    if (!silent) showToast(`Refreshed: ${newPipeline.length} deals, ${newActions.length} action items`, 'success');
+    if (!silent) showToast(`Refreshed ${sourceLabel}: ${newPipeline.length} deals, ${newActions.length} action items`, 'success');
   } catch (err) {
     console.error('Refresh error:', err);
     if (!silent) showToast('Refresh failed: ' + err.message, 'error');
@@ -2139,6 +2189,7 @@ function showOperatingStates(company, hqColor) {
 // FILTERS
 // ============================================================
 function buildFilters() {
+  syncCompanyPipelineStatuses();
   const companies = DATA.companies;
 
   // Pipeline stage filters — counts from DATA.pipeline (the Kanban source), not companies
@@ -2147,6 +2198,7 @@ function buildFilters() {
     { key: 'active', label: 'Active', color: '#10b981', count: pipe.filter(p => p.status.startsWith('Active')).length },
     { key: 'new_lead', label: 'New Lead', color: '#06b6d4', count: pipe.filter(p => p.status === 'New Lead').length },
     { key: 'stand_by', label: 'Stand By', color: '#fb923c', count: pipe.filter(p => p.status === 'Stand By').length },
+    { key: 'closed', label: CLOSED_PIPELINE_STATUS, color: '#94a3b8', count: pipe.filter(p => isClosedPipelineStatus(p.status)).length },
     { key: 'stalled', label: 'Stalled', color: '#ef4444', count: pipe.filter(p => p.status === 'Stalled').length },
     { key: 'due_diligence', label: 'Due Diligence', color: '#8b5cf6', count: pipe.filter(p => p.status.includes('Due Diligence') || p.status.includes('Placing Bid')).length },
   ];
@@ -2158,6 +2210,7 @@ function buildFilters() {
     'active': c => c.inPipeline && c.pipelineStatus && c.pipelineStatus.startsWith('Active'),
     'new_lead': c => c.inPipeline && c.pipelineStatus === 'New Lead',
     'stand_by': c => c.inPipeline && c.pipelineStatus === 'Stand By',
+    'closed': c => c.inPipeline && isClosedPipelineStatus(c.pipelineStatus),
     'stalled': c => c.inPipeline && c.pipelineStatus === 'Stalled',
     'due_diligence': c => c.inPipeline && c.pipelineStatus && (c.pipelineStatus.includes('Due Diligence') || c.pipelineStatus.includes('Placing Bid')),
   };
@@ -2360,6 +2413,7 @@ function applyFilters() {
       if (activeFilters.pipeline.has('active') && c.inPipeline && c.pipelineStatus.startsWith('Active')) m = true;
       if (activeFilters.pipeline.has('new_lead') && c.inPipeline && c.pipelineStatus === 'New Lead') m = true;
       if (activeFilters.pipeline.has('stand_by') && c.inPipeline && c.pipelineStatus === 'Stand By') m = true;
+      if (activeFilters.pipeline.has('closed') && c.inPipeline && isClosedPipelineStatus(c.pipelineStatus)) m = true;
       if (activeFilters.pipeline.has('stalled') && c.inPipeline && c.pipelineStatus === 'Stalled') m = true;
       if (activeFilters.pipeline.has('due_diligence') && c.inPipeline && (c.pipelineStatus.includes('Due Diligence') || c.pipelineStatus.includes('Placing Bid'))) m = true;
       if (!m) return false;
@@ -2438,7 +2492,7 @@ const KPI_DEFS = [
   { key: 'responses', label: 'Responses',           color: '#3b82f6',             fn: c => c.responded },
   { key: 'intros',    label: 'Intros Scheduled',    color: 'var(--accent-purple)', fn: c => c.scheduledIntro },
   { key: 'meetings',  label: 'Assisted Meetings',   color: 'var(--accent-green)',  fn: c => c.assistedMeeting },
-  { key: 'pipeline',  label: 'In Pipeline',         color: 'var(--accent-pink)',   fn: c => c.inPipeline },
+  { key: 'pipeline',  label: 'Open Pipeline',       color: 'var(--accent-pink)',   fn: isOpenPipelineCompany },
   { key: 'not_interested', label: 'Not Interested',  color: 'var(--accent-red)',   fn: c => c.notInterested },
 ];
 
@@ -2450,7 +2504,7 @@ function updateKPIs() {
   const responded = d.filter(c => c.responded).length;
   const scheduledIntro = d.filter(c => c.scheduledIntro).length;
   const assistedMeeting = d.filter(c => c.assistedMeeting).length;
-  const inPipeline = d.filter(c => c.inPipeline).length;
+  const inPipeline = d.filter(isOpenPipelineCompany).length;
   const respRate = contacted > 0 ? ((responded / contacted) * 100).toFixed(1) : '0';
 
   const kpiValues = {
@@ -2459,7 +2513,7 @@ function updateKPIs() {
     responses: { value: responded, sub: `${respRate}% response rate` },
     intros: { value: scheduledIntro, sub: `${d.length > 0 ? ((scheduledIntro/d.length)*100).toFixed(1) : '0'}% of companies reached` },
     meetings: { value: assistedMeeting, sub: `${scheduledIntro > 0 ? ((assistedMeeting/scheduledIntro)*100).toFixed(0) : 0}% of intros` },
-    pipeline: { value: inPipeline, sub: `Active deals` },
+    pipeline: { value: inPipeline, sub: `Excludes closed history` },
     not_interested: { value: d.filter(c => c.notInterested).length, sub: `${d.filter(c => c.followUpLater).length} follow up later` },
   };
 
@@ -2570,7 +2624,7 @@ function renderPipeline() {
   document.getElementById('pipelineSection').style.display = '';
 
   // Update tab counts
-  document.getElementById('tabPipelineCount').textContent = pipe ? pipe.length : 0;
+  document.getElementById('tabPipelineCount').textContent = pipe ? pipe.filter(p => !isClosedPipelineStatus(p.status)).length : 0;
   document.getElementById('tabActionsCount').textContent = DATA.actions ? DATA.actions.length : 0;
 
   if (!pipe || pipe.length === 0) {
@@ -2598,7 +2652,8 @@ function renderPipeline() {
     : '';
   document.getElementById('pipelineStats').innerHTML = `
     ${stateFilterBadge}
-    <div class="pipeline-stat"><strong>${pipe.length}</strong> Total Deals</div>
+    <div class="pipeline-stat"><strong>${pipe.filter(p => !isClosedPipelineStatus(p.status)).length}</strong> Open Deals</div>
+    <div class="pipeline-stat"><strong>${pipe.filter(p => isClosedPipelineStatus(p.status)).length}</strong> Closed History</div>
     <div class="pipeline-stat"><strong>${active}</strong> Active</div>
     <div class="pipeline-stat"><strong>${standby}</strong> Stand By</div>
     <div class="pipeline-stat"><strong>${newLeads}</strong> New Leads</div>
@@ -2608,12 +2663,14 @@ function renderPipeline() {
   document.getElementById('pipelineBoard').innerHTML = PIPELINE_COLUMNS.map(col => {
     const deals = sortDealsByOrder(pipe.filter(p => col.match(p.status)), col.key);
     return `
-      <div class="pipeline-col" data-status="${col.key}">
+      <div class="pipeline-col${col.history ? ' pipeline-history' : ''}" data-status="${col.key}">
         <div class="pipeline-col-header">
           <div class="pipeline-col-title" style="color:${col.color}">${col.key}</div>
           <div class="pipeline-col-count" style="background:${col.bg};color:${col.color}">${deals.length}</div>
         </div>
+        ${col.history ? '<div class="pipeline-history-note">Historical records retained; excluded from open-pipeline totals.</div>' : ''}
         <div class="pipeline-col-cards" data-status="${col.key}">
+          ${col.key === 'Due Diligence' && deals.length === 0 ? `<div class="pipeline-history-note">No current financial review confirmed${stateFiltered ? ' for these states' : ''}.</div>` : ''}
           ${deals.map(d => {
             const pc = PRIORITY_COLORS[d.priority] || PRIORITY_COLORS['3 - Low'];
             const ndaCls = (d.ndaStatus||'').toLowerCase().includes('signed') ? 'nda-signed' : (d.ndaStatus||'').toLowerCase().includes('sent') ? 'nda-sent' : (d.ndaStatus||'').toLowerCase().includes('loi') ? 'nda-loi' : '';
@@ -2679,7 +2736,15 @@ function toggleShowDone() {
 }
 
 /** Check if an action item is done — either locally marked or status=Done from sheet */
+function isActionSuperseded(actionOrIdx) {
+  const action = typeof actionOrIdx === 'number' ? DATA.actions[actionOrIdx] : actionOrIdx;
+  return (action?.status || '').trim().toLowerCase() === 'superseded';
+}
+function isActionTerminal(actionOrIdx) {
+  return isActionSuperseded(actionOrIdx) || isActionDone(actionOrIdx);
+}
 function isActionDone(actionOrIdx) {
+  if (isActionSuperseded(actionOrIdx)) return false;
   if (typeof actionOrIdx === 'number') {
     if (actionDoneSet.has(actionOrIdx)) return true;
     const a = DATA.actions[actionOrIdx];
@@ -2727,16 +2792,18 @@ function getAllActionsForDeal(dealName) {
     .map((a, i) => ({ ...a, _idx: i }))
     .filter(a => matchesDeal(dealName, a.facility))
     .sort((a, b) => {
-      const doneA = isActionDone(a) ? 1 : 0;
-      const doneB = isActionDone(b) ? 1 : 0;
+      const doneA = isActionTerminal(a) ? 1 : 0;
+      const doneB = isActionTerminal(b) ? 1 : 0;
       if (doneA !== doneB) return doneA - doneB;
       return (priorityOrder[a.priority] ?? 9) - (priorityOrder[b.priority] ?? 9);
     });
 }
 
 function getNextActionForDeal(dealName) {
+  const deal = (DATA.pipeline || []).find(d => d.name === dealName);
+  if (deal && isClosedPipelineStatus(deal.status)) return null;
   const all = getAllActionsForDeal(dealName);
-  const pending = all.filter(a => !isActionDone(a));
+  const pending = all.filter(a => !isActionTerminal(a));
   return pending.length > 0 ? pending[0] : null;
 }
 
@@ -2764,8 +2831,9 @@ function migrateManualNextActions() {
 
   const toMigrate = [];
   DATA.pipeline.forEach(d => {
+    if (isClosedPipelineStatus(d.status)) return;
     if (!d.nextAction || !d.nextAction.trim()) return;
-    if (dealsWithActions.has(d.name)) return; // already has action items
+    if (dealsWithActions.has(d.name)) return; // includes done and superseded history; never recreate obsolete nextAction
     if (migratedDeals.has(d.name)) return; // already migrated previously
 
     toMigrate.push(d);
@@ -2816,7 +2884,7 @@ function initActionItems() {
   } catch(e) {}
   // Ensure all done items have status "Done" in memory
   actionDoneSet.forEach(idx => {
-    if (DATA.actions[idx] && DATA.actions[idx].status !== 'Done') {
+    if (DATA.actions[idx] && !isActionSuperseded(idx) && DATA.actions[idx].status !== 'Done') {
       if (!actionPrevStatusMap.has(idx)) {
         actionPrevStatusMap.set(idx, DATA.actions[idx].status || 'Pending');
       }
@@ -2864,7 +2932,7 @@ function renderActionItems() {
   }
 
   // Build indexed list
-  let items = DATA.actions.map((a, i) => ({ ...a, _idx: i, _done: isActionDone(i) }));
+  let items = DATA.actions.map((a, i) => ({ ...a, _idx: i, _done: isActionDone(i), _superseded: isActionSuperseded(i), _terminal: isActionTerminal(i) }));
 
   // Filter
   const fPriority = document.getElementById('actionFilterPriority')?.value || '';
@@ -2878,7 +2946,7 @@ function renderActionItems() {
   if (fFacility) items = items.filter(a => (a.facility || '').trim() === fFacility);
 
   // Hide done unless toggled
-  if (!actionShowDone) items = items.filter(a => !a._done);
+  if (!actionShowDone && !['Done', 'Superseded'].includes(fStatus)) items = items.filter(a => !a._terminal);
 
   // Sort
   const sortKey = document.getElementById('actionSort')?.value || 'priority';
@@ -2887,7 +2955,7 @@ function renderActionItems() {
 
   items.sort((a, b) => {
     // Done items always at bottom
-    if (a._done !== b._done) return a._done ? 1 : -1;
+    if (a._terminal !== b._terminal) return a._terminal ? 1 : -1;
     if (sortKey === 'priority') return (priorityOrder[a.priority] ?? 9) - (priorityOrder[b.priority] ?? 9);
     if (sortKey === 'status') return (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9);
     if (sortKey === 'owner') return (a.owner || '').localeCompare(b.owner || '');
@@ -2910,10 +2978,10 @@ function renderActionItems() {
   function renderRow(a) {
     const pCls = (a.priority || '').toLowerCase();
     const sCls = (a.status || '').toLowerCase().replace(/\s+/g, '-');
-    const sClass = statusMap[sCls] || 'pending';
+    const sClass = a._superseded ? 'superseded' : statusMap[sCls] || 'pending';
     return `
-      <div class="action-item-row ${a._done ? 'done' : ''}" data-action-idx="${a._idx}">
-        <button class="action-done-btn" data-idx="${a._idx}" title="${a._done ? 'Mark undone' : 'Mark done'}">&#10003;</button>
+      <div class="action-item-row ${a._superseded ? 'superseded' : a._done ? 'done' : ''}" data-action-idx="${a._idx}">
+        <button class="action-done-btn" data-idx="${a._idx}" ${a._superseded ? 'disabled' : ''} title="${a._superseded ? 'Superseded; edit status to reopen' : a._done ? 'Mark undone' : 'Mark done'}">${a._superseded ? '&minus;' : '&#10003;'}</button>
         <span class="action-priority-badge ${pCls}">${a.priority}</span>
         <div>
           <div style="font-weight:600;color:var(--text-primary)">${a.action}</div>
@@ -2953,8 +3021,9 @@ function renderActionItems() {
   // Update counts
   const totalVisible = items.length;
   const totalDone = DATA.actions.filter((a, i) => isActionDone(i)).length;
-  document.getElementById('actionItemCount').textContent = `(${totalVisible}${totalDone > 0 ? ` / ${totalDone} done` : ''})`;
-  document.getElementById('tabActionsCount').textContent = DATA.actions.length - totalDone;
+  const totalSuperseded = DATA.actions.filter(isActionSuperseded).length;
+  document.getElementById('actionItemCount').textContent = `(${totalVisible} shown${totalDone > 0 ? ` / ${totalDone} done` : ''}${totalSuperseded > 0 ? ` / ${totalSuperseded} superseded` : ''})`;
+  document.getElementById('tabActionsCount').textContent = DATA.actions.length - totalDone - totalSuperseded;
 
   // Wire done buttons
   grid.querySelectorAll('.action-done-btn').forEach(btn => {
@@ -2962,7 +3031,8 @@ function renderActionItems() {
       e.stopPropagation();
       const idx = parseInt(this.dataset.idx);
       const row = this.closest('.action-item-row');
-      const isDone = !actionDoneSet.has(idx);
+      if (isActionSuperseded(idx)) return;
+      const isDone = !isActionDone(idx);
 
       if (isDone) {
         actionDoneSet.add(idx);
@@ -3021,7 +3091,7 @@ const ACTION_EDIT_FIELDS = [
   { key: 'owner', label: 'Owner', type: 'text' },
   { key: 'deadline', label: 'Deadline', type: 'date' },
   { key: 'status', label: 'Status', type: 'single-select',
-    options: ['Overdue', 'Pending', 'Not Started', 'Waiting', 'Scheduled', 'Planning', 'Stalled'],
+    options: ['Overdue', 'Pending', 'Not Started', 'Waiting', 'Scheduled', 'Planning', 'Stalled', 'Superseded'],
     chipClass: k => k === 'Overdue' ? 'chip-high' : k === 'Scheduled' ? 'chip-signed' : k === 'Planning' ? 'chip-loi' : k === 'Stalled' ? 'chip-low' : '' },
   { key: 'notes', label: 'Notes', type: 'textarea' },
 ];
@@ -3184,6 +3254,12 @@ async function saveActionEdits() {
 
   // Apply in memory
   Object.assign(editingAction, changes);
+  if (changes.status) {
+    actionDoneSet.delete(editingActionIdx);
+    actionPrevStatusMap.delete(editingActionIdx);
+    try { localStorage.setItem('actionDoneSet', JSON.stringify([...actionDoneSet])); } catch(e) {}
+    try { localStorage.setItem('actionPrevStatusMap', JSON.stringify([...actionPrevStatusMap])); } catch(e) {}
+  }
 
   // Write to Google Sheet action items tab
   writeActionFieldsToSheet(editingAction, changes);
@@ -3566,6 +3642,8 @@ function initSortable() {
 
         updateColumnCounts();
         saveCardOrder();
+        buildFilters();
+        applyFilters();
       }
     });
   });
@@ -3793,7 +3871,7 @@ function updateColumnCounts() {
 
   // Count from DOM columns (respects current state filter)
   const cols = document.querySelectorAll('.pipeline-col');
-  let totalVisible = 0, active = 0, standby = 0, stalled = 0, newLeads = 0;
+  let totalVisible = 0, closed = 0, active = 0, standby = 0, stalled = 0, newLeads = 0;
   cols.forEach(col => {
     const count = col.querySelectorAll('.pipeline-col-cards .pipeline-card').length;
     const key = col.dataset.status || '';
@@ -3801,7 +3879,8 @@ function updateColumnCounts() {
     else if (key === 'Stand By') standby += count;
     else if (key === 'Stalled') stalled += count;
     else if (key === 'New Lead') newLeads += count;
-    totalVisible += count;
+    if (isClosedPipelineStatus(key)) closed += count;
+    else totalVisible += count;
   });
 
   const stateFiltered = activeFilters.state.size > 0;
@@ -3812,7 +3891,8 @@ function updateColumnCounts() {
     : '';
   document.getElementById('pipelineStats').innerHTML = `
     ${stateFilterBadge}
-    <div class="pipeline-stat"><strong>${totalVisible}</strong> Total Deals</div>
+    <div class="pipeline-stat"><strong>${totalVisible}</strong> Open Deals</div>
+    <div class="pipeline-stat"><strong>${closed}</strong> Closed History</div>
     <div class="pipeline-stat"><strong>${active}</strong> Active</div>
     <div class="pipeline-stat"><strong>${standby}</strong> Stand By</div>
     <div class="pipeline-stat"><strong>${newLeads}</strong> New Leads</div>
@@ -3858,8 +3938,8 @@ function showToast(message, type = 'success') {
 // ============================================================
 const DEAL_EDIT_FIELDS = [
   { key: 'status', label: 'Status', type: 'single-select',
-    options: ['Active', 'New Lead', 'Stand By', 'Stalled', 'Due Diligence'],
-    chipClass: k => 'chip-' + k.toLowerCase().replace(/\s+/g, '-') },
+    options: ['Active', 'New Lead', 'Stand By', 'Stalled', 'Due Diligence', CLOSED_PIPELINE_STATUS],
+    chipClass: k => isClosedPipelineStatus(k) ? 'chip-closed' : 'chip-' + k.toLowerCase().replace(/\s+/g, '-') },
   { key: 'priority', label: 'Priority', type: 'single-select',
     options: ['1 - High', '2 - Medium', '3 - Low'],
     chipClass: k => k.includes('High') ? 'chip-high' : k.includes('Medium') ? 'chip-medium' : 'chip-low' },
@@ -3932,14 +4012,15 @@ function openDealEditPopover(dealName, cardElement) {
 
     if (field.type === 'linked-actions') {
       const actions = getAllActionsForDeal(deal.name);
-      let html = `<div class="deal-edit-field"><div class="deal-edit-label">${field.label} <span style="font-weight:400;opacity:0.5">(${actions.filter(a => !isActionDone(a)).length} pending)</span></div>`;
+      let html = `<div class="deal-edit-field"><div class="deal-edit-label">${field.label} <span style="font-weight:400;opacity:0.5">(${actions.filter(a => !isActionTerminal(a)).length} pending)</span></div>`;
       if (actions.length > 0) {
         html += '<div class="linked-actions-list" id="linkedActionsList">';
         html += actions.map(a => {
           const isDone = isActionDone(a);
+          const isSuperseded = isActionSuperseded(a);
           const pCls = (a.priority || '').toLowerCase();
-          return `<div class="linked-action-item ${isDone ? 'is-done' : ''}" data-action-idx="${a._idx}">
-            <button class="linked-action-done-btn ${isDone ? 'checked' : ''}" data-idx="${a._idx}" title="${isDone ? 'Mark undone' : 'Mark done'}">&#10003;</button>
+          return `<div class="linked-action-item ${isSuperseded ? 'is-superseded' : isDone ? 'is-done' : ''}" data-action-idx="${a._idx}">
+            <button class="linked-action-done-btn ${isDone ? 'checked' : ''}" data-idx="${a._idx}" ${isSuperseded ? 'disabled' : ''} title="${isSuperseded ? 'Superseded; edit status to reopen' : isDone ? 'Mark undone' : 'Mark done'}">${isSuperseded ? '&minus;' : '&#10003;'}</button>
             <span class="linked-action-priority ${pCls}">${a.priority || '—'}</span>
             <div class="linked-action-body">
               <div class="linked-action-text">${a.action}</div>
@@ -4005,7 +4086,8 @@ function openDealEditPopover(dealName, cardElement) {
       e.stopPropagation();
       const idx = parseInt(this.dataset.idx);
       const item = this.closest('.linked-action-item');
-      const isDone = !actionDoneSet.has(idx);
+      if (isActionSuperseded(idx)) return;
+      const isDone = !isActionDone(idx);
       if (isDone) {
         actionDoneSet.add(idx);
         // Save previous status and set to Done
@@ -4031,7 +4113,7 @@ function openDealEditPopover(dealName, cardElement) {
       const label = container.querySelector('.deal-edit-label span');
       if (label) {
         const actions = getAllActionsForDeal(deal.name);
-        label.textContent = `(${actions.filter(a => !isActionDone(a)).length} pending)`;
+        label.textContent = `(${actions.filter(a => !isActionTerminal(a)).length} pending)`;
       }
     });
   });
@@ -4158,6 +4240,7 @@ async function saveDealEdits() {
   saveBtn.disabled = false;
   saveBtn.textContent = 'Save Changes';
   closeDealEditPopover();
+  if (changes.status) { buildFilters(); applyFilters(); }
 }
 
 function updateCardContent(cardEl, deal) {
@@ -4558,7 +4641,7 @@ function getCrossFilteredData(exclude) {
       responded: c => c.responded,
       scheduled: c => c.scheduledIntro,
       assisted: c => c.assistedMeeting,
-      pipeline: c => c.inPipeline,
+      pipeline: isOpenPipelineCompany,
     };
     const fn = stepFilters[funnelSelectedStep];
     if (fn) data = data.filter(fn);
@@ -4672,7 +4755,7 @@ function updateFunnel() {
   const responded = d.filter(c => c.responded);
   const scheduled = d.filter(c => c.scheduledIntro);
   const assisted = d.filter(c => c.assistedMeeting);
-  const pipeline = d.filter(c => c.inPipeline);
+  const pipeline = d.filter(isOpenPipelineCompany);
 
   const steps = [
     { key: 'total', label: 'Total Companies', companies: d, color: 'var(--accent-blue)', pct: '100%' },
@@ -5125,7 +5208,7 @@ function aggregateStateData(stateName, companies) {
   const notResponded = contacted - responded;
   const scheduledIntro = companies.filter(c => c.scheduledIntro).length;
   const assistedMeeting = companies.filter(c => c.assistedMeeting).length;
-  const inPipeline = companies.filter(c => c.inPipeline).length;
+  const inPipeline = companies.filter(isOpenPipelineCompany).length;
   const totalMsgs = companies.reduce((s, c) => s + (c.msgsSent || 0), 0);
 
   // Mom 'n Pop funnel stats (for outreach funnel slide)
@@ -5135,7 +5218,7 @@ function aggregateStateData(stateName, companies) {
   const mnpNotResponded = mnpContacted - mnpResponded;
   const mnpScheduledIntro = mnpCompanies.filter(c => c.scheduledIntro).length;
   const mnpAssistedMeeting = mnpCompanies.filter(c => c.assistedMeeting).length;
-  const mnpInPipeline = mnpCompanies.filter(c => c.inPipeline).length;
+  const mnpInPipeline = mnpCompanies.filter(isOpenPipelineCompany).length;
 
   // Ownership breakdown
   const ownershipCounts = {};
