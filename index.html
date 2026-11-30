@@ -1569,20 +1569,23 @@ function isOpenPipelineCompany(company) {
   return company.inPipeline && !isClosedPipelineStatus(company.pipelineStatus);
 }
 function syncCompanyPipelineStatuses() {
-  // Exact names and the existing curated aliases only; preserve history membership.
-  const statuses = new Map();
+  // Airtable identity wins; exact names and curated aliases are fallbacks only.
+  const byId = new Map(), byName = new Map();
+  const normalize = name => (name || '').toLowerCase().trim();
   (DATA.pipeline || []).forEach(deal => {
-    const name = (deal.name || '').toLowerCase().trim();
-    statuses.set(name, deal.status);
+    if (deal.airtableId) byId.set(deal.airtableId, deal);
+    const name = normalize(deal.name);
+    if (name) byName.set(name, deal);
     const alias = DEAL_NAME_ALIASES[name];
-    if (alias) statuses.set(alias, deal.status);
+    if (alias) byName.set(normalize(alias), deal);
   });
   (DATA.companies || []).forEach(company => {
-    const name = (company.name || '').toLowerCase().trim();
-    if (statuses.has(name)) {
-      company.inPipeline = true;
-      company.pipelineStatus = statuses.get(name);
-    }
+    const deal = byId.get(company.airtableId) || byName.get(normalize(company.name));
+    if (!deal) return;
+    // Do not map two different CRM records merely because their names match.
+    if (company.airtableId && deal.airtableId && company.airtableId !== deal.airtableId) return;
+    company.inPipeline = true;
+    company.pipelineStatus = deal.status;
   });
 }
 const PIPELINE_COLUMNS = [
@@ -2193,7 +2196,7 @@ function buildFilters() {
   const companies = DATA.companies;
 
   // Pipeline stage filters — counts from DATA.pipeline (the Kanban source), not companies
-  const pipe = DATA.pipeline || [];
+  const pipe = getPipelineForSelectedStates();
   const pipelineStages = [
     { key: 'active', label: 'Active', color: '#10b981', count: pipe.filter(p => p.status.startsWith('Active')).length },
     { key: 'new_lead', label: 'New Lead', color: '#06b6d4', count: pipe.filter(p => p.status === 'New Lead').length },
@@ -2472,12 +2475,16 @@ function updateAll() {
 }
 
 function updateFilterCounts() {
+  const pipeline = getPipelineForSelectedStates();
   document.querySelectorAll('.filter-btn[data-filter-type][data-filter-key]').forEach(btn => {
     const def = filterDefs[btn.dataset.filterType + ':' + btn.dataset.filterKey];
     if (!def) return;
     const countEl = btn.querySelector('.filter-count');
     if (!countEl) return;
-    const newCount = filteredData.filter(def.fn).length;
+    // Match the board's canonical deal counts, not potentially duplicated company rows.
+    const newCount = def.type === 'pipeline'
+      ? pipeline.filter(deal => def.fn({ inPipeline: true, pipelineStatus: deal.status })).length
+      : filteredData.filter(def.fn).length;
     countEl.textContent = newCount;
   });
 }
@@ -2576,7 +2583,10 @@ function saveCardOrder() {
 }
 function sortDealsByOrder(deals, colKey) {
   const order = getSavedCardOrder()[colKey];
-  if (!order || order.length === 0) return deals;
+  if (!order || order.length === 0) {
+    const priorityRank = { '1 - High': 0, '2 - Medium': 1, '3 - Low': 2 };
+    return deals.slice().sort((a, b) => (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9));
+  }
   const pos = new Map(order.map((name, i) => [name, i]));
   return deals.slice().sort((a, b) => {
     const pa = pos.has(a.name) ? pos.get(a.name) : 9999;
@@ -2588,8 +2598,8 @@ function sortDealsByOrder(deals, colKey) {
 // ============================================================
 // PIPELINE BOARD
 // ============================================================
-function renderPipeline() {
-  let pipe = DATA.pipeline;
+function getPipelineForSelectedStates() {
+  let pipe = DATA.pipeline || [];
   const stateFiltered = pipe && activeFilters.state.size > 0;
 
   // Filter pipeline deals by selected states on the map
@@ -2615,6 +2625,13 @@ function renderPipeline() {
       return false;
     });
   }
+
+  return pipe;
+}
+
+function renderPipeline() {
+  const pipe = getPipelineForSelectedStates();
+  const stateFiltered = activeFilters.state.size > 0;
 
   // Clear any card selection (board is being re-rendered)
   clearCardSelection();
